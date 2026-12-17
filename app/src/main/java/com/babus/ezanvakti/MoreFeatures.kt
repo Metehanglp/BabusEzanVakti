@@ -14,6 +14,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import android.app.AlarmManager
+import android.content.Context
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.*
@@ -49,7 +61,7 @@ fun QiblaScreen(latitude: Double, longitude: Double, modifier: Modifier = Modifi
 }
 
 @Composable
-fun MoreScreen(modifier: Modifier = Modifier) {
+fun MoreScreen(latitude: Double, longitude: Double, modifier: Modifier = Modifier) {
     var page by remember { mutableStateOf("Menü") }
     Column(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -70,7 +82,7 @@ fun MoreScreen(modifier: Modifier = Modifier) {
             "Akıllı dini asistan" -> AssistantFeature()
             "Hafızlık ve ezber modu" -> HifzFeature()
             "Uyku modu" -> SleepFeature()
-            "Ezan bildirim ayarları" -> NotificationFeature()
+            "Ezan bildirim ayarları" -> NotificationFeature(latitude, longitude)
             else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Ramazan takvimi, sahur/iftar hatırlatmaları ve kaynaklı dua içerikleri için güvenilir içerik paketi gerekiyor.", color = FeatureInk)
                 Text("Bu bölümün içerikleri sonraki sürümde eklenecek.", color = Color.Gray, fontSize = 12.sp)
@@ -138,19 +150,52 @@ fun SleepFeature() {
 }
 
 @Composable
-fun NotificationFeature() {
-    var enabled by remember { mutableStateOf(false) }
-    var fullAdhan by remember { mutableStateOf(false) }
+fun NotificationFeature(latitude: Double, longitude: Double) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("ezan_vakti_data", Context.MODE_PRIVATE) }
+    var enabled by remember { mutableStateOf(prefs.getBoolean("prayer_notifications_enabled", false)) }
+    var permissionMessage by remember { mutableStateOf("") }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            enabled = true
+            PrayerNotificationScheduler.enable(context, latitude, longitude)
+            permissionMessage = "Namaz vakti bildirimleri etkinleştirildi."
+        } else {
+            permissionMessage = "Bildirim izni verilmedi. Android ayarlarından izin verebilirsin."
+        }
+    }
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Vakit hatırlatmaları", color = FeatureInk, fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Namaz vakti bildirimi", Modifier.weight(1f), color = FeatureInk)
-            Switch(checked = enabled, onCheckedChange = { enabled = it })
+            Column(Modifier.weight(1f)) {
+                Text("Namaz vakti bildirimi", color = FeatureInk, fontWeight = FontWeight.SemiBold)
+                Text("İmsak, öğle, ikindi, akşam ve yatsı", color = Color.Gray, fontSize = 11.sp)
+            }
+            Switch(checked = enabled, onCheckedChange = { checked ->
+                if (checked) {
+                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        enabled = true
+                        PrayerNotificationScheduler.enable(context, latitude, longitude)
+                        permissionMessage = "Bildirimler etkin. Vakitler arka planda planlandı."
+                    }
+                } else {
+                    enabled = false
+                    PrayerNotificationScheduler.disable(context)
+                    permissionMessage = "Namaz vakti bildirimleri kapatıldı."
+                }
+            })
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Tam ezan sesi", Modifier.weight(1f), color = FeatureInk)
-            Switch(checked = fullAdhan, onCheckedChange = { fullAdhan = it }, enabled = enabled)
+        if (enabled && !exactAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Text("Dakik bildirim için Android'in Alarmlar ve hatırlatmalar izni gerekiyor. İzin verilmezse bildirimler gecikebilir.", color = FeatureInk, fontSize = 12.sp)
+            Button(onClick = {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Dakik alarm iznini aç") }
         }
-        Text("Bu ekrandaki anahtarlar şu an arayüz taslağıdır. Arka plan alarmı, yeniden başlatma sonrası planlama ve ezan ses dosyası henüz bağlanmadı.", color = Color.Gray, fontSize = 12.sp)
+        if (permissionMessage.isNotBlank()) Text(permissionMessage, color = FeatureForest, fontSize = 12.sp)
+        Text("Telefon yeniden başlatıldığında vakitler yeniden planlanır. Bildirim, cihazın varsayılan bildirim sesini kullanır; tam ezan kaydı henüz eklenmedi.", color = Color.Gray, fontSize = 12.sp)
     }
 }
