@@ -129,7 +129,7 @@ fun BabusApp() {
                         try { LocationServices.getFusedLocationProviderClient(context).lastLocation.addOnSuccessListener { loc -> if (loc != null) { latitude = loc.latitude; longitude = loc.longitude; city = "Mevcut konum" } } } catch (_: SecurityException) { }
                     } else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }, Modifier.padding(padding))
-                1 -> SimpleInfoScreen("Kur'an-ı Kerim", "Kur'an okuyucu bölümü için güvenilir Arapça metin, meal ve ses kayıtları eklenecek. Bu ilk sürümde henüz tam içerik paketi bulunmuyor.", Modifier.padding(padding))
+                1 -> QuranScreen(Modifier.padding(padding))
                 2 -> QiblaScreen(latitude, longitude, Modifier.padding(padding))
                 3 -> WorshipScreen(tasbih, { tasbih++ }, { tasbih = 0 }, listOf("İmsak" to qazaFajr, "Öğle" to qazaDhuhr, "İkindi" to qazaAsr, "Akşam" to qazaMaghrib, "Yatsı" to qazaIsha), { name, value -> when(name) { "İmsak" -> qazaFajr=value; "Öğle" -> qazaDhuhr=value; "İkindi" -> qazaAsr=value; "Akşam" -> qazaMaghrib=value; "Yatsı" -> qazaIsha=value } }, Modifier.padding(padding))
                 else -> MoreScreen(Modifier.padding(padding))
