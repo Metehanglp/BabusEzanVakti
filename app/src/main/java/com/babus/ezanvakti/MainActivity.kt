@@ -132,7 +132,7 @@ fun BabusApp() {
                 1 -> QuranScreen(Modifier.padding(padding))
                 2 -> QiblaScreen(latitude, longitude, Modifier.padding(padding))
                 3 -> WorshipScreen(tasbih, { tasbih++ }, { tasbih = 0 }, listOf("İmsak" to qazaFajr, "Öğle" to qazaDhuhr, "İkindi" to qazaAsr, "Akşam" to qazaMaghrib, "Yatsı" to qazaIsha), { name, value -> when(name) { "İmsak" -> qazaFajr=value; "Öğle" -> qazaDhuhr=value; "İkindi" -> qazaAsr=value; "Akşam" -> qazaMaghrib=value; "Yatsı" -> qazaIsha=value } }, Modifier.padding(padding))
-                else -> MoreScreen(Modifier.padding(padding))
+                else -> MoreScreen(latitude, longitude, Modifier.padding(padding))
             }
         }
     }
