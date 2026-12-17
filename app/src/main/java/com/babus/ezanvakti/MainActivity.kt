@@ -3,6 +3,7 @@ package com.babus.ezanvakti
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,12 +56,23 @@ fun BabusApp() {
     var longitude by remember { mutableDoubleStateOf(36.5500) }
     var city by remember { mutableStateOf("Tokat (başlangıç konumu)") }
     var selectedTab by remember { mutableStateOf(0) }
-    var tasbih by remember { mutableIntStateOf(0) }
-    var qazaFajr by remember { mutableIntStateOf(0) }
-    var qazaDhuhr by remember { mutableIntStateOf(0) }
-    var qazaAsr by remember { mutableIntStateOf(0) }
-    var qazaMaghrib by remember { mutableIntStateOf(0) }
-    var qazaIsha by remember { mutableIntStateOf(0) }
+    val preferences = remember { context.getSharedPreferences("ezan_vakti_data", Context.MODE_PRIVATE) }
+    var tasbih by remember { mutableIntStateOf(preferences.getInt("tasbih_count", 0)) }
+    var qazaFajr by remember { mutableIntStateOf(preferences.getInt("qaza_fajr", 0)) }
+    var qazaDhuhr by remember { mutableIntStateOf(preferences.getInt("qaza_dhuhr", 0)) }
+    var qazaAsr by remember { mutableIntStateOf(preferences.getInt("qaza_asr", 0)) }
+    var qazaMaghrib by remember { mutableIntStateOf(preferences.getInt("qaza_maghrib", 0)) }
+    var qazaIsha by remember { mutableIntStateOf(preferences.getInt("qaza_isha", 0)) }
+    LaunchedEffect(tasbih, qazaFajr, qazaDhuhr, qazaAsr, qazaMaghrib, qazaIsha) {
+        preferences.edit()
+            .putInt("tasbih_count", tasbih)
+            .putInt("qaza_fajr", qazaFajr)
+            .putInt("qaza_dhuhr", qazaDhuhr)
+            .putInt("qaza_asr", qazaAsr)
+            .putInt("qaza_maghrib", qazaMaghrib)
+            .putInt("qaza_isha", qazaIsha)
+            .apply()
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -129,7 +141,7 @@ fun HomeScreen(city: String, prayers: List<Prayer>, countdown: String, onLocatio
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 24.dp, bottom = 24.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Column { Text("BABUŞ", color = Forest, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp); Text("Ezan Vakti", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold) }
+                Column { Text("Ezan Vakti", color = Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold) }
                 IconButton(onClick = onLocation) { Icon(Icons.Default.MyLocation, "Konumumu bul", tint = Forest) }
             }
         }
