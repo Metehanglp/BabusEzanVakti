@@ -65,6 +65,7 @@ private suspend fun loadQuranSurah(number: Int): List<QuranAyah> {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuranScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
