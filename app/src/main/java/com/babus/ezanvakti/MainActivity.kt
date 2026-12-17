@@ -117,6 +117,7 @@ fun BabusApp() {
                     NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.MenuBook, null) }, label = { Text("Kur'an") })
                     NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Explore, null) }, label = { Text("Kıble") })
                     NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Favorite, null) }, label = { Text("İbadet") })
+                    NavigationBarItem(selected = selectedTab == 4, onClick = { selectedTab = 4 }, icon = { Icon(Icons.Default.GridView, null) }, label = { Text("Diğer") })
                 }
             }, containerColor = Color(0xFFF7F8F5)
         ) { padding ->
@@ -129,8 +130,9 @@ fun BabusApp() {
                     } else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }, Modifier.padding(padding))
                 1 -> SimpleInfoScreen("Kur'an-ı Kerim", "Kur'an okuyucu bölümü için güvenilir Arapça metin, meal ve ses kayıtları eklenecek. Bu ilk sürümde henüz tam içerik paketi bulunmuyor.", Modifier.padding(padding))
-                2 -> SimpleInfoScreen("Kıble yönü", "Kıble yönü pusulası bir sonraki geliştirme aşamasında cihaz sensörüyle etkinleştirilecek.", Modifier.padding(padding))
-                else -> WorshipScreen(tasbih, { tasbih++ }, { tasbih = 0 }, listOf("İmsak" to qazaFajr, "Öğle" to qazaDhuhr, "İkindi" to qazaAsr, "Akşam" to qazaMaghrib, "Yatsı" to qazaIsha), { name, value -> when(name) { "İmsak" -> qazaFajr=value; "Öğle" -> qazaDhuhr=value; "İkindi" -> qazaAsr=value; "Akşam" -> qazaMaghrib=value; "Yatsı" -> qazaIsha=value } }, Modifier.padding(padding))
+                2 -> QiblaScreen(latitude, longitude, Modifier.padding(padding))
+                3 -> WorshipScreen(tasbih, { tasbih++ }, { tasbih = 0 }, listOf("İmsak" to qazaFajr, "Öğle" to qazaDhuhr, "İkindi" to qazaAsr, "Akşam" to qazaMaghrib, "Yatsı" to qazaIsha), { name, value -> when(name) { "İmsak" -> qazaFajr=value; "Öğle" -> qazaDhuhr=value; "İkindi" -> qazaAsr=value; "Akşam" -> qazaMaghrib=value; "Yatsı" -> qazaIsha=value } }, Modifier.padding(padding))
+                else -> MoreScreen(Modifier.padding(padding))
             }
         }
     }
