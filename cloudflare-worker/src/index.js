@@ -170,11 +170,11 @@ export default {
       try {
         if (path === "/quran/chapters") {
           const language = url.searchParams.get("language") || "tr";
-          return qfFetch(env, "/chapters?language=" + encodeURIComponent(language));
+          return await qfFetch(env, "/chapters?language=" + encodeURIComponent(language));
         }
         if (path === "/quran/translations") {
           const language = url.searchParams.get("language") || "tr";
-          return qfFetch(env, "/resources/translations?language=" + encodeURIComponent(language));
+          return await qfFetch(env, "/resources/translations?language=" + encodeURIComponent(language));
         }
         if (path === "/quran/verses") {
           const chapter = Number(url.searchParams.get("chapter"));
@@ -188,7 +188,7 @@ export default {
           const params = new URLSearchParams({ language, words, page: String(page), per_page: String(perPage) });
           const translations = url.searchParams.get("translations");
           if (translations && /^[0-9,]+$/.test(translations)) params.set("translations", translations);
-          return qfFetch(env, "/verses/by_chapter/" + chapter + "?" + params.toString());
+          return await qfFetch(env, "/verses/by_chapter/" + chapter + "?" + params.toString());
         }
       } catch (error) {
         return json({ error: error.message || "Quran request failed." }, 502);
