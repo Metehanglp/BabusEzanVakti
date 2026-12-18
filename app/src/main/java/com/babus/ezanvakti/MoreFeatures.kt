@@ -408,24 +408,121 @@ fun HifzFeature() {
 @Composable
 fun SleepFeature() {
     var minutes by remember { mutableIntStateOf(15) }
-    var running by remember { mutableStateOf(false) }
-    var remaining by remember { mutableIntStateOf(0) }
-    LaunchedEffect(running) {
-        while (running && remaining > 0) {
-            delay(60_000)
-            remaining -= 1
-            if (remaining <= 0) running = false
+    var endTimeMillis by remember { mutableLongStateOf(0L) }
+    var remainingSeconds by remember { mutableLongStateOf(0L) }
+    var finished by remember { mutableStateOf(false) }
+    val running = endTimeMillis > 0L && remainingSeconds > 0L
+
+    LaunchedEffect(endTimeMillis) {
+        if (endTimeMillis > 0L) {
+            while (true) {
+                val left = ((endTimeMillis - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+                remainingSeconds = left
+                if (left <= 0L) {
+                    endTimeMillis = 0L
+                    finished = true
+                    break
+                }
+                delay(250L)
+            }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Uyku zamanlayıcısı", color = FeatureInk, fontWeight = FontWeight.Bold)
-        Text("Süre belirle ve zamanlayıcıyı başlat.", color = FeatureInk)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(15, 30, 45, 60).forEach { value -> OutlinedButton(onClick = { minutes = value; remaining = value; running = false }) { Text("$value dk") } }
+
+    val displayMinutes = remainingSeconds / 60L
+    val displaySeconds = remainingSeconds % 60L
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = FeatureForest),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Default.Bedtime, null, tint = Color(0xFFFFD477), modifier = Modifier.size(42.dp))
+                Text("Uyku zamanlayıcısı", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (running) "Uyku süren devam ediyor" else if (finished) "Zamanlayıcı tamamlandı" else "Uyumak istediğin süreyi seç",
+                    color = Color.White.copy(alpha = .82f)
+                )
+                Text(
+                    if (running) String.format(Locale("tr", "TR"), "%02d:%02d", displayMinutes, displaySeconds)
+                    else String.format(Locale("tr", "TR"), "%02d:00", minutes),
+                    color = Color(0xFFFFD477),
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (running) {
+                    LinearProgressIndicator(
+                        progress = { (remainingSeconds.toFloat() / (minutes * 60f)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFFFFD477),
+                        trackColor = Color.White.copy(alpha = .2f)
+                    )
+                }
+            }
         }
-        Text(if (running) "Kalan süre: $remaining dakika" else "Seçili süre: $minutes dakika", color = FeatureForest, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Button(onClick = { if (running) running = false else { remaining = minutes; running = true } }, modifier = Modifier.fillMaxWidth()) { Text(if (running) "Durdur" else "Başlat") }
-        Text("Bu sürüm başka uygulamalardaki sesi kapatamaz; uygulama içi ses oynatıcı henüz eklenmedi.", color = Color.Gray, fontSize = 12.sp)
+
+        Text("Süre seç", color = FeatureForest, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(15, 30, 45, 60).forEach { value ->
+                FilterChip(
+                    selected = minutes == value && !running,
+                    onClick = {
+                        minutes = value
+                        endTimeMillis = 0L
+                        remainingSeconds = 0L
+                        finished = false
+                    },
+                    label = { Text("$value dk") },
+                    enabled = !running
+                )
+            }
+        }
+
+        Button(
+            onClick = {
+                finished = false
+                remainingSeconds = minutes * 60L
+                endTimeMillis = System.currentTimeMillis() + minutes * 60_000L
+            },
+            enabled = !running,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.PlayArrow, null)
+            Spacer(Modifier.width(7.dp))
+            Text("Zamanlayıcıyı başlat")
+        }
+
+        if (running) {
+            OutlinedButton(
+                onClick = {
+                    endTimeMillis = 0L
+                    remainingSeconds = 0L
+                    finished = false
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Stop, null)
+                Spacer(Modifier.width(7.dp))
+                Text("Zamanlayıcıyı durdur")
+            }
+        }
+
+        if (finished) {
+            Text("Seçtiğin süre doldu. İyi geceler 🌙", color = FeatureForest, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = { finished = false }) { Text("Tamam") }
+        }
+
+        Text(
+            "Bilgi: Bu sürüm süreyi uygulama açıkken takip eder. Uygulamada henüz Kur'an/ezan ses oynatıcısı bulunmadığı için süre bitince sesi kapatma özelliği, ses oynatıcı eklendiğinde bağlanacaktır. Telefonun diğer uygulamalarındaki sesleri kapatmaz.",
+            color = Color.Gray,
+            fontSize = 12.sp,
+            lineHeight = 18.sp
+        )
     }
 }
 
