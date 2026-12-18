@@ -226,17 +226,182 @@ fun AssistantFeature() {
     }
 }
 
+private data class HifzEntry(val title: String, val text: String, val memorized: Boolean = false)
+
+private fun loadHifzEntries(context: Context): List<HifzEntry> {
+    val raw = context.getSharedPreferences("ezan_vakti_hifz", Context.MODE_PRIVATE).getString("entries", "[]") ?: "[]"
+    return try {
+        val array = JSONArray(raw)
+        (0 until array.length()).map { i ->
+            val item = array.getJSONObject(i)
+            HifzEntry(item.optString("title"), item.optString("text"), item.optBoolean("memorized"))
+        }
+    } catch (_: Exception) { emptyList() }
+}
+
+private fun saveHifzEntries(context: Context, entries: List<HifzEntry>) {
+    val array = JSONArray()
+    entries.forEach { entry ->
+        array.put(JSONObject().put("title", entry.title).put("text", entry.text).put("memorized", entry.memorized))
+    }
+    context.getSharedPreferences("ezan_vakti_hifz", Context.MODE_PRIVATE)
+        .edit().putString("entries", array.toString()).apply()
+}
+
 @Composable
 fun HifzFeature() {
+    val context = LocalContext.current
+    var entries by remember { mutableStateOf(loadHifzEntries(context)) }
+    var title by remember { mutableStateOf("") }
     var passage by remember { mutableStateOf("") }
+    var selectedIndex by remember { mutableIntStateOf(-1) }
     var hidden by remember { mutableStateOf(true) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Ezberlemek istediğin ayeti veya metni buraya ekle.", color = FeatureInk)
-        OutlinedTextField(value = passage, onValueChange = { passage = it }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Ezber metni") })
-        Button(onClick = { hidden = !hidden }, enabled = passage.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(if (hidden) "Metni göster" else "Metni gizle ve ezberle") }
-        if (!hidden) Card(colors = CardDefaults.cardColors(containerColor = FeatureMint)) { Text(passage, Modifier.padding(16.dp), color = FeatureInk) }
-        else if (passage.isNotBlank()) Text("Metin gizlendi. Ezberini tekrar et; kontrol etmek için Metni göster'e dokun.", color = FeatureForest)
-        Text("Metni güvenilir mushaf veya meal kaynağından ekle.", color = Color.Gray, fontSize = 12.sp)
+    val completed = entries.count { it.memorized }
+
+    fun persist(updated: List<HifzEntry>) {
+        entries = updated
+        saveHifzEntries(context, updated)
+    }
+
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = FeatureForest),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Hafızlık ve ezber", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(5.dp))
+                Text("Ezber metinlerini kaydet, gizleyerek tekrar et ve ilerlemeni takip et.", color = Color.White.copy(alpha = .82f), fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                Text("$completed / ${entries.size} metin ezberlendi", color = Color(0xFFFFD477), fontWeight = FontWeight.Bold)
+                LinearProgressIndicator(
+                    progress = { if (entries.isEmpty()) 0f else completed.toFloat() / entries.size },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    color = Color(0xFFD5A64A),
+                    trackColor = Color.White.copy(alpha = .2f)
+                )
+            }
+        }
+
+        Text("Yeni ezber metni", color = FeatureForest, fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Başlık (ör. Fatiha Suresi)") },
+            singleLine = true
+        )
+        OutlinedTextField(
+            value = passage,
+            onValueChange = { passage = it },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3,
+            maxLines = 6,
+            label = { Text("Ayet veya ezber metni") }
+        )
+        Button(
+            onClick = {
+                val cleanText = passage.trim()
+                if (cleanText.isNotBlank()) {
+                    val newEntry = HifzEntry(title.trim().ifBlank { "Ezber metni ${entries.size + 1}" }, cleanText)
+                    val updated = entries + newEntry
+                    persist(updated)
+                    selectedIndex = updated.lastIndex
+                    hidden = true
+                    title = ""
+                    passage = ""
+                }
+            },
+            enabled = passage.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.BookmarkAdd, null)
+            Spacer(Modifier.width(7.dp))
+            Text("Ezberi kaydet")
+        }
+
+        if (entries.isNotEmpty()) {
+            Text("Kayıtlı ezberler", color = FeatureForest, fontWeight = FontWeight.Bold)
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 170.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                entries.forEachIndexed { index, entry ->
+                    Card(
+                        onClick = {
+                            selectedIndex = index
+                            hidden = true
+                        },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (selectedIndex == index) FeatureMint else Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.title, color = FeatureInk, fontWeight = FontWeight.SemiBold)
+                                Text(if (entry.memorized) "Ezberlendi" else "Devam ediyor", color = if (entry.memorized) FeatureForest else Color.Gray, fontSize = 11.sp)
+                            }
+                            if (entry.memorized) Icon(Icons.Default.CheckCircle, null, tint = FeatureForest)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedIndex in entries.indices) {
+            val selected = entries[selectedIndex]
+            Card(
+                colors = CardDefaults.cardColors(containerColor = FeatureMint),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(selected.title, color = FeatureForest, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    if (hidden) {
+                        Text("Metin gizli. Ezberinden okumayı dene.", color = FeatureInk)
+                    } else {
+                        Text(selected.text, color = FeatureInk, fontSize = 20.sp, lineHeight = 32.sp)
+                    }
+                    OutlinedButton(onClick = { hidden = !hidden }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(if (hidden) Icons.Default.Visibility else Icons.Default.VisibilityOff, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (hidden) "Metni göster ve kontrol et" else "Metni gizle, tekrar et")
+                    }
+                    Button(
+                        onClick = {
+                            val updated = entries.toMutableList()
+                            updated[selectedIndex] = selected.copy(memorized = !selected.memorized)
+                            persist(updated)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.CheckCircle, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (selected.memorized) "Ezber tamamlandı işaretini kaldır" else "Ezberledim olarak işaretle")
+                    }
+                    TextButton(
+                        onClick = {
+                            val updated = entries.toMutableList().also { it.removeAt(selectedIndex) }
+                            persist(updated)
+                            selectedIndex = -1
+                            hidden = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Bu ezberi sil")
+                    }
+                }
+            }
+        } else {
+            Text("Başlamak için yukarıya bir sure, ayet veya dua metni ekle. Metinlerin cihazında saklanır.", color = Color.Gray, fontSize = 12.sp)
+        }
+        Text("Not: Ezber metnini güvenilir mushaf veya kaynaktan kontrol ederek ekle.", color = Color.Gray, fontSize = 11.sp)
     }
 }
 
