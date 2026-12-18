@@ -185,7 +185,7 @@ export default {
           const perPage = Math.max(1, Math.min(50, Number(url.searchParams.get("per_page")) || 50));
           const language = url.searchParams.get("language") || "tr";
           const words = url.searchParams.get("words") === "true" ? "true" : "false";
-          const params = new URLSearchParams({ language, words, page: String(page), per_page: String(perPage) });
+          const params = new URLSearchParams({ language, words, page: String(page), per_page: String(perPage), fields: "text_uthmani" });
           const translations = url.searchParams.get("translations");
           if (translations && /^[0-9,]+$/.test(translations)) params.set("translations", translations);
           return await qfFetch(env, "/verses/by_chapter/" + chapter + "?" + params.toString());
