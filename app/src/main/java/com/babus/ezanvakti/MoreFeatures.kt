@@ -27,6 +27,13 @@ import androidx.core.content.ContextCompat
 import android.app.AlarmManager
 import android.content.Context
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlin.math.*
 
@@ -91,23 +98,131 @@ fun MoreScreen(latitude: Double, longitude: Double, modifier: Modifier = Modifie
     }
 }
 
+private suspend fun requestAssistantAnswer(
+    message: String,
+    history: List<Pair<String, String>>
+): String = withContext(Dispatchers.IO) {
+    val connection = (URL("https://ezan-vakti-api.metehangokalp932.workers.dev/ai").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 20000
+        readTimeout = 60000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        val historyJson = JSONArray()
+        history.takeLast(10).forEach { (role, text) ->
+            historyJson.put(JSONObject().put("role", role).put("text", text))
+        }
+        val body = JSONObject()
+            .put("message", message)
+            .put("history", historyJson)
+            .toString()
+        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val responseText = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val response = JSONObject(responseText)
+        if (code !in 200..299) {
+            throw IllegalStateException(response.optString("error").ifBlank { "Sunucu HTTP $code yanıtı verdi." })
+        }
+        response.optString("answer").takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Asistan boş yanıt verdi.")
+    } finally {
+        connection.disconnect()
+    }
+}
+
 @Composable
 fun AssistantFeature() {
+    val scope = rememberCoroutineScope()
+    val messages = remember { mutableStateListOf<Pair<String, String>>() }
     var question by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("Sorunu yaz. Bu sürüm çevrimdışı yardımcı ekranıdır; yapay zekâ bağlantısı henüz kurulmadı.") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Dini sorun") })
-        Button(onClick = {
-            answer = when {
-                question.isBlank() -> "Önce bir soru yaz."
-                question.contains("abdest", true) -> "Abdest hükümlerinde mezhebe göre ayrıntılar olabilir. Kesin bilgi için güvenilir ilmihal kaynağına veya ehil din görevlisine danış."
-                question.contains("namaz", true) -> "Namazla ilgili hükümlerde vakit ve durum ayrıntıları önemlidir. Güvenilir ilmihalden teyit al."
-                question.contains("oruç", true) -> "Oruç hükümleri durumun ayrıntısına göre değişebilir. Güvenilir ilmihal veya ehil din görevlisinden teyit al."
-                else -> "Canlı yapay zekâ servisi henüz bağlı değil. Yanlış dini bilgi vermemek için kesin hüküm üretmiyorum; güvenilir kaynaktan teyit al."
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = FeatureForest), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Akıllı dini asistan", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Kur'an, ibadet ve İslam hakkında sorularını Türkçe sorabilirsin.", color = Color.White.copy(alpha = .82f), fontSize = 12.sp)
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Yanıtla") }
-        Card(colors = CardDefaults.cardColors(containerColor = FeatureMint)) { Text(answer, Modifier.padding(16.dp), color = FeatureInk) }
-        Text("Not: Bu henüz gerçek bir yapay zekâ asistanı değildir; çevrimdışı örnek yanıtlar verir.", color = Color.Gray, fontSize = 12.sp)
+        }
+        if (messages.isEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = FeatureMint), shape = RoundedCornerShape(14.dp)) {
+                Text("Örnek: Seferî namaz nasıl kılınır?\nAsistan emin olmadığı konularda bunu belirtir; dini hükümleri güvenilir kaynaklardan teyit et.", Modifier.padding(14.dp), color = FeatureInk, fontSize = 13.sp)
+            }
+        }
+        LazyColumn(
+            Modifier.weight(1f, fill = false).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(messages) { (role, text) ->
+                val isUser = role == "user"
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
+                    Card(
+                        modifier = Modifier.widthIn(max = 310.dp),
+                        colors = CardDefaults.cardColors(containerColor = if (isUser) FeatureForest else FeatureMint),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(if (isUser) "Sen" else "Dini asistan", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (isUser) Color.White.copy(alpha = .75f) else FeatureForest)
+                            Spacer(Modifier.height(3.dp))
+                            Text(text, color = if (isUser) Color.White else FeatureInk, fontSize = 14.sp, lineHeight = 21.sp)
+                        }
+                    }
+                }
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        if (loading) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Asistan yanıt hazırlıyor...", color = FeatureForest, fontSize = 12.sp)
+            }
+        }
+        OutlinedTextField(
+            value = question,
+            onValueChange = { question = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Dini sorun") },
+            placeholder = { Text("Sorunu buraya yaz...") },
+            minLines = 2,
+            maxLines = 4,
+            enabled = !loading
+        )
+        Button(
+            onClick = {
+                val submitted = question.trim()
+                if (submitted.isNotBlank() && !loading) {
+                    val priorHistory = messages.toList()
+                    messages.add("user" to submitted)
+                    question = ""
+                    error = null
+                    loading = true
+                    scope.launch {
+                        try {
+                            val answer = requestAssistantAnswer(submitted, priorHistory)
+                            messages.add("model" to answer)
+                        } catch (e: Exception) {
+                            error = "Yanıt alınamadı: ${e.localizedMessage ?: "İnternet bağlantını kontrol et."}"
+                        } finally {
+                            loading = false
+                        }
+                    }
+                }
+            },
+            enabled = question.isNotBlank() && !loading,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.AutoAwesome, null)
+            Spacer(Modifier.width(7.dp))
+            Text(if (loading) "Yanıt hazırlanıyor..." else "Soruyu gönder")
+        }
+        Text("Yanıtlar bilgilendirme amaçlıdır; fetva yerine geçmez. Önemli konuları ehil bir din görevlisine danışarak teyit et.", color = Color.Gray, fontSize = 10.sp, lineHeight = 14.sp)
     }
 }
 
