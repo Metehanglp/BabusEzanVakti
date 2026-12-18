@@ -1,5 +1,6 @@
 package com.babus.ezanvakti
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -41,7 +42,7 @@ data class QuranSurah(
     val ayahCount: Int
 )
 
-data class QuranWord(val arabic: String, val translation: String)
+data class QuranWord(val arabic: String, val translation: String, val audioUrl: String)
 data class QuranAyah(
     val number: Int,
     val key: String,
@@ -102,7 +103,7 @@ private suspend fun loadQuranSurah(number: Int, page: Int): Pair<List<QuranAyah>
             if (word.optString("char_type_name") == "end") return@mapNotNull null
             val arabic = word.optString("text_uthmani").ifBlank { word.optString("text") }.trim()
             val translation = word.optJSONObject("translation")?.optString("text").orEmpty().trim()
-            if (arabic.isBlank()) null else QuranWord(arabic, translation)
+            if (arabic.isBlank()) null else QuranWord(arabic, translation, word.optString("audio_url").takeIf { it.isNotBlank() && it != "null" }.orEmpty())
         }
         val translationArray = verse.optJSONArray("translations")
         val translation = if (translationArray != null && translationArray.length() > 0) {
@@ -281,10 +282,18 @@ fun QuranScreen(modifier: Modifier = Modifier) {
                                 ) {
                                     ayah.words.forEach { word ->
                                         Column(
-                                            modifier = Modifier.widthIn(min = 58.dp).padding(vertical = 5.dp),
+                                            modifier = Modifier.widthIn(min = 58.dp).padding(vertical = 5.dp).clickable(enabled = word.audioUrl.isNotBlank()) {
+                                                val audioPath = word.audioUrl.removePrefix("/")
+                                                player.setMediaItem(MediaItem.fromUri("https://audio.qurancdn.com/$audioPath"))
+                                                player.prepare()
+                                                player.play()
+                                            },
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             Text(word.arabic, color = QuranGreen, fontSize = 21.sp, textAlign = TextAlign.Center)
+                                            if (word.audioUrl.isNotBlank()) {
+                                                Text("▶ Dinle", color = QuranGold, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                            }
                                             if (word.translation.isNotBlank()) {
                                                 Text(word.translation, color = Color(0xFF52645B), fontSize = 11.sp, textAlign = TextAlign.Center)
                                             }
