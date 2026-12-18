@@ -63,7 +63,11 @@ fun BabusApp() {
     var qazaAsr by remember { mutableIntStateOf(preferences.getInt("qaza_asr", 0)) }
     var qazaMaghrib by remember { mutableIntStateOf(preferences.getInt("qaza_maghrib", 0)) }
     var qazaIsha by remember { mutableIntStateOf(preferences.getInt("qaza_isha", 0)) }
-    LaunchedEffect(tasbih, qazaFajr, qazaDhuhr, qazaAsr, qazaMaghrib, qazaIsha) {
+    val dayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale("tr", "TR")).format(Date()) }
+    val weekKey = remember { SimpleDateFormat("YYYY-'W'ww", Locale("tr", "TR")).format(Date()) }
+    var qazaDoneToday by remember { mutableIntStateOf(if (preferences.getString("qaza_today_key", "") == dayKey) preferences.getInt("qaza_done_today", 0) else 0) }
+    var qazaDoneWeek by remember { mutableIntStateOf(if (preferences.getString("qaza_week_key", "") == weekKey) preferences.getInt("qaza_done_week", 0) else 0) }
+    LaunchedEffect(tasbih, qazaFajr, qazaDhuhr, qazaAsr, qazaMaghrib, qazaIsha, qazaDoneToday, qazaDoneWeek) {
         preferences.edit()
             .putInt("tasbih_count", tasbih)
             .putInt("qaza_fajr", qazaFajr)
@@ -71,6 +75,10 @@ fun BabusApp() {
             .putInt("qaza_asr", qazaAsr)
             .putInt("qaza_maghrib", qazaMaghrib)
             .putInt("qaza_isha", qazaIsha)
+            .putString("qaza_today_key", dayKey)
+            .putInt("qaza_done_today", qazaDoneToday)
+            .putString("qaza_week_key", weekKey)
+            .putInt("qaza_done_week", qazaDoneWeek)
             .apply()
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -131,7 +139,7 @@ fun BabusApp() {
                 }, Modifier.padding(padding))
                 1 -> QuranScreen(Modifier.padding(padding))
                 2 -> QiblaScreen(latitude, longitude, Modifier.padding(padding))
-                3 -> WorshipScreen(tasbih, { tasbih++ }, { tasbih = 0 }, listOf("İmsak" to qazaFajr, "Öğle" to qazaDhuhr, "İkindi" to qazaAsr, "Akşam" to qazaMaghrib, "Yatsı" to qazaIsha), { name, value -> when(name) { "İmsak" -> qazaFajr=value; "Öğle" -> qazaDhuhr=value; "İkindi" -> qazaAsr=value; "Akşam" -> qazaMaghrib=value; "Yatsı" -> qazaIsha=value } }, Modifier.padding(padding))
+                3 -> WorshipScreen(tasbih, { tasbih++ }, { tasbih = 0 }, listOf("İmsak" to qazaFajr, "Öğle" to qazaDhuhr, "İkindi" to qazaAsr, "Akşam" to qazaMaghrib, "Yatsı" to qazaIsha), qazaDoneToday, qazaDoneWeek, { qazaDoneToday++; qazaDoneWeek++ }, { name, value -> when(name) { "İmsak" -> qazaFajr=value; "Öğle" -> qazaDhuhr=value; "İkindi" -> qazaAsr=value; "Akşam" -> qazaMaghrib=value; "Yatsı" -> qazaIsha=value } }, Modifier.padding(padding))
                 else -> MoreScreen(latitude, longitude, Modifier.padding(padding))
             }
         }
@@ -182,7 +190,8 @@ fun FeatureChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVe
 }
 
 @Composable
-fun WorshipScreen(tasbih: Int, onAdd: () -> Unit, onReset: () -> Unit, qaza: List<Pair<String, Int>>, onQazaChange: (String, Int) -> Unit, modifier: Modifier = Modifier) {
+fun WorshipScreen(tasbih: Int, onAdd: () -> Unit, onReset: () -> Unit, qaza: List<Pair<String, Int>>, doneToday: Int, doneWeek: Int, onQazaComplete: () -> Unit, onQazaChange: (String, Int) -> Unit, modifier: Modifier = Modifier) {
+    val totalRemaining = qaza.sumOf { it.second }
     LazyColumn(modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 18.dp, bottom = 24.dp)) {
         item { Text("İbadet takipçisi", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Forest) }
         item {
@@ -195,14 +204,27 @@ fun WorshipScreen(tasbih: Int, onAdd: () -> Unit, onReset: () -> Unit, qaza: Lis
                 }
             }
         }
-        item { Text("Kaza namazı sayacı", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-        item { Text("Her vakit için kalan kaza sayını + ve − ile düzenleyebilirsin.", color = Color.Gray, fontSize = 12.sp) }
+        item { Text("Kaza namazı takipçisi", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Forest), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("TOPLAM KALAN KAZA", color = Color.White.copy(alpha = .78f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(totalRemaining.toString(), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                    HorizontalDivider(color = Color.White.copy(alpha = .22f))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column { Text("Bugün kılınan", color = Color.White.copy(alpha = .75f), fontSize = 12.sp); Text(doneToday.toString(), color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
+                        Column { Text("Bu hafta kılınan", color = Color.White.copy(alpha = .75f), fontSize = 12.sp); Text(doneWeek.toString(), color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+        item { Text("Her vakit için kalan kaza sayını + ile artır. Bir kaza namazı kıldığında − düğmesine bas; günlük ve haftalık kaydın otomatik güncellenir.", color = Color.Gray, fontSize = 12.sp, lineHeight = 18.sp) }
         items(qaza.size) { index ->
             val (name, count) = qaza[index]
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold)
-                    IconButton(onClick = { onQazaChange(name, (count - 1).coerceAtLeast(0)) }) { Icon(Icons.Default.RemoveCircleOutline, null, tint = Forest) }
+                    IconButton(onClick = { if (count > 0) { onQazaChange(name, count - 1); onQazaComplete() } }) { Icon(Icons.Default.RemoveCircleOutline, null, tint = Forest) }
                     Text(count.toString(), color = Forest, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     IconButton(onClick = { onQazaChange(name, count + 1) }) { Icon(Icons.Default.AddCircleOutline, null, tint = Forest) }
                 }
