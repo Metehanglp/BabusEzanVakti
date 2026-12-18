@@ -18,6 +18,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -272,18 +274,20 @@ fun QuranScreen(modifier: Modifier = Modifier) {
                         if (showWordByWord && ayah.words.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
                             Text("Kelime kelime", color = QuranGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ayah.words.forEach { word ->
-                                    Column(
-                                        modifier = Modifier.widthIn(min = 58.dp).padding(vertical = 5.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(word.arabic, color = QuranGreen, fontSize = 21.sp, textAlign = TextAlign.Center)
-                                        if (word.translation.isNotBlank()) {
-                                            Text(word.translation, color = Color(0xFF52645B), fontSize = 11.sp, textAlign = TextAlign.Center)
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ayah.words.forEach { word ->
+                                        Column(
+                                            modifier = Modifier.widthIn(min = 58.dp).padding(vertical = 5.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(word.arabic, color = QuranGreen, fontSize = 21.sp, textAlign = TextAlign.Center)
+                                            if (word.translation.isNotBlank()) {
+                                                Text(word.translation, color = Color(0xFF52645B), fontSize = 11.sp, textAlign = TextAlign.Center)
+                                            }
                                         }
                                     }
                                 }
