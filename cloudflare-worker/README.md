@@ -28,7 +28,7 @@ The translation ID must be selected from the live `/quran/translations` response
 
 ## Deploy from GitHub
 
-Connect this repository in Cloudflare Workers & Pages and set the root directory to `cloudflare-worker`. Cloudflare detects `wrangler.toml` and deploys `src/index.js`.
+Connect this repository in Cloudflare Workers & Pages and set the deployment command to `cd cloudflare-worker && npx wrangler deploy`. The Wrangler configuration is in this directory and points to `src/index.js`.
 
 ## Security notes
 
