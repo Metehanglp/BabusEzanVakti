@@ -98,7 +98,7 @@ private suspend fun loadQuranSurah(number: Int, page: Int): Pair<List<QuranAyah>
         val words = if (wordsJson == null) emptyList() else (0 until wordsJson.length()).mapNotNull { wi ->
             val word = wordsJson.getJSONObject(wi)
             if (word.optString("char_type_name") == "end") return@mapNotNull null
-            val arabic = word.optString("text").trim()
+            val arabic = word.optString("text_uthmani").ifBlank { word.optString("text") }.trim()
             val translation = word.optJSONObject("translation")?.optString("text").orEmpty().trim()
             if (arabic.isBlank()) null else QuranWord(arabic, translation)
         }
