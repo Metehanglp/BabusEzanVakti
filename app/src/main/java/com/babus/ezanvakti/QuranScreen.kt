@@ -1,6 +1,8 @@
 package com.babus.ezanvakti
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,44 +27,96 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val QURAN_API = "https://api.alquran.cloud/v1"
+private const val QURAN_API = "https://ezan-vakti-api.metehangokalp932.workers.dev"
+private const val DEFAULT_TRANSLATION_ID = 77
 private val QuranGreen = Color(0xFF123B32)
 private val QuranGold = Color(0xFFD5A64A)
 
-data class QuranSurah(val number: Int, val name: String, val arabicName: String, val ayahCount: Int)
-data class QuranAyah(val number: Int, val arabic: String, val translation: String)
+data class QuranSurah(
+    val number: Int,
+    val name: String,
+    val arabicName: String,
+    val ayahCount: Int
+)
 
-private suspend fun quranJson(url: String): JSONObject = withContext(Dispatchers.IO) {
-    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+data class QuranWord(val arabic: String, val translation: String)
+data class QuranAyah(
+    val number: Int,
+    val key: String,
+    val translation: String,
+    val arabic: String,
+    val words: List<QuranWord>
+)
+
+private suspend fun quranJson(path: String): JSONObject = withContext(Dispatchers.IO) {
+    val connection = (URL(QURAN_API + path).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 15000
-        readTimeout = 20000
+        readTimeout = 25000
         setRequestProperty("Accept", "application/json")
     }
     try {
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        if (code !in 200..299) throw IllegalStateException("İçerik sunucusu HTTP $code yanıtı verdi.")
+        if (code !in 200..299) {
+            val message = runCatching { JSONObject(body).optString("error") }.getOrNull()
+            throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: "Sunucu HTTP $code yanıtı verdi.")
+        }
         JSONObject(body)
-    } finally { connection.disconnect() }
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private suspend fun loadQuranSurahs(): List<QuranSurah> {
-    val data = quranJson("$QURAN_API/surah").getJSONArray("data")
+    val root = quranJson("/quran/chapters?language=tr")
+    val data = root.optJSONArray("chapters")
+        ?: root.optJSONArray("chapter")
+        ?: throw IllegalStateException("Sure listesi sunucudan beklenen biçimde gelmedi.")
     return (0 until data.length()).map { i ->
         val item = data.getJSONObject(i)
-        QuranSurah(item.getInt("number"), item.getString("englishName"), item.getString("name"), item.getInt("numberOfAyahs"))
+        val translatedName = item.optJSONObject("translated_name")?.optString("name").orEmpty()
+        QuranSurah(
+            number = item.optInt("id", i + 1),
+            name = item.optString("name_simple").ifBlank { translatedName.ifBlank { "Sure ${i + 1}" } },
+            arabicName = item.optString("name_arabic"),
+            ayahCount = item.optInt(" verses_count", item.optInt("verses_count"))
+        )
     }
 }
 
-private suspend fun loadQuranSurah(number: Int): List<QuranAyah> {
-    val editions = quranJson("$QURAN_API/surah/$number/editions/quran-uthmani,tr.diyanet").getJSONArray("data")
-    val arabic = editions.getJSONObject(0).getJSONArray("ayahs")
-    val turkish = editions.getJSONObject(1).getJSONArray("ayahs")
-    return (0 until arabic.length()).map { i ->
-        QuranAyah(arabic.getJSONObject(i).getInt("numberInSurah"), arabic.getJSONObject(i).getString("text"), turkish.getJSONObject(i).optString("text", "Meal bulunamadı."))
+private suspend fun loadQuranSurah(number: Int, page: Int): Pair<List<QuranAyah>, Int> {
+    val root = quranJson(
+        "/quran/verses?chapter=$number&page=$page&per_page=50&words=true&language=tr&translations=$DEFAULT_TRANSLATION_ID"
+    )
+    val data = root.optJSONArray("verses")
+        ?: throw IllegalStateException("Ayet listesi sunucudan beklenen biçimde gelmedi.")
+    val result = (0 until data.length()).map { i ->
+        val verse = data.getJSONObject(i)
+        val wordsJson = verse.optJSONArray("words")
+        val words = if (wordsJson == null) emptyList() else (0 until wordsJson.length()).mapNotNull { wi ->
+            val word = wordsJson.getJSONObject(wi)
+            if (word.optString("char_type_name") == "end") return@mapNotNull null
+            val arabic = word.optString("text").trim()
+            val translation = word.optJSONObject("translation")?.optString("text").orEmpty().trim()
+            if (arabic.isBlank()) null else QuranWord(arabic, translation)
+        }
+        val translationArray = verse.optJSONArray("translations")
+        val translation = if (translationArray != null && translationArray.length() > 0) {
+            translationArray.getJSONObject(0).optString("text")
+        } else ""
+        val arabic = verse.optString("text_uthmani").ifBlank { words.joinToString(" ") { it.arabic } }
+        QuranAyah(
+            number = verse.optInt("verse_number"),
+            key = verse.optString("verse_key"),
+            translation = translation,
+            arabic = arabic,
+            words = words
+        )
     }
+    val totalPages = root.optJSONObject("pagination")?.optInt("total_pages", page) ?: page
+    return result to totalPages
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,10 +128,14 @@ fun QuranScreen(modifier: Modifier = Modifier) {
     var ayahs by remember { mutableStateOf<List<QuranAyah>>(emptyList()) }
     var selected by remember { mutableStateOf<QuranSurah?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var showTranslation by remember { mutableStateOf(true) }
+    var showWordByWord by remember { mutableStateOf(true) }
+    var currentPage by remember { mutableIntStateOf(1) }
+    var totalPages by remember { mutableIntStateOf(1) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -89,50 +147,93 @@ fun QuranScreen(modifier: Modifier = Modifier) {
 
     LaunchedEffect(Unit) {
         loading = true
-        try { surahs = loadQuranSurahs(); selected = surahs.firstOrNull() }
-        catch (e: Exception) { error = "Sure listesi yüklenemedi: ${e.localizedMessage ?: "Bağlantını kontrol et."}" }
-        finally { loading = false }
+        try {
+            surahs = loadQuranSurahs()
+            selected = surahs.firstOrNull()
+        } catch (e: Exception) {
+            error = "Sureler yüklenemedi: ${e.localizedMessage ?: "İnternet bağlantını kontrol et."}"
+        } finally {
+            loading = false
+        }
     }
+
     LaunchedEffect(selected?.number) {
         val surah = selected ?: return@LaunchedEffect
         loading = true
+        loadingMore = false
         error = null
-        try { ayahs = loadQuranSurah(surah.number) }
-        catch (e: Exception) { ayahs = emptyList(); error = "Sure içeriği yüklenemedi: ${e.localizedMessage ?: "İnternet bağlantını kontrol et."}" }
-        finally { loading = false }
+        currentPage = 1
+        ayahs = emptyList()
+        try {
+            val (loaded, pages) = loadQuranSurah(surah.number, 1)
+            ayahs = loaded
+            totalPages = pages
+        } catch (e: Exception) {
+            error = "Ayetler yüklenemedi: ${e.localizedMessage ?: "Bağlantını kontrol et."}"
+        } finally {
+            loading = false
+        }
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Text("Kur'an-ı Kerim", color = QuranGreen, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 12.dp))
+        Text(
+            "Kur'an-ı Kerim",
+            color = QuranGreen,
+            fontSize = 25.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 18.dp, bottom = 12.dp)
+        )
         ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
             OutlinedTextField(
                 value = selected?.let { "${it.number}. ${it.name} — ${it.arabicName}" } ?: "Sure seç",
-                onValueChange = {}, readOnly = true, label = { Text("Sure seç") },
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Sure seç") },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                 modifier = Modifier.menuAnchor().fillMaxWidth()
             )
             ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 surahs.forEach { surah ->
-                    DropdownMenuItem(text = { Text("${surah.number}. ${surah.name} • ${surah.ayahCount} ayet") }, onClick = { selected = surah; expanded = false })
+                    DropdownMenuItem(
+                        text = { Text("${surah.number}. ${surah.name} • ${surah.ayahCount} ayet") },
+                        onClick = { selected = surah; expanded = false }
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+
+        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Türkçe meal", Modifier.weight(1f), color = QuranGreen, fontWeight = FontWeight.Medium)
+            Text("Diyanet Türkçe meali", Modifier.weight(1f), color = QuranGreen, fontWeight = FontWeight.Medium)
             Switch(checked = showTranslation, onCheckedChange = { showTranslation = it })
         }
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = QuranGreen), shape = RoundedCornerShape(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Kelime kelime meal", Modifier.weight(1f), color = QuranGreen, fontWeight = FontWeight.Medium)
+            Switch(checked = showWordByWord, onCheckedChange = { showWordByWord = it })
+        }
+
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = QuranGreen),
+            shape = RoundedCornerShape(18.dp)
+        ) {
             Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                Text(selected?.let { "${it.name} • ${it.ayahCount} ayet" } ?: "Sure yükleniyor", color = Color.White, fontWeight = FontWeight.Bold)
-                Text("Mişari Raşid el-Afasi", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
+                Text(selected?.let { "${it.name} • ${it.ayahCount} ayet" } ?: "Sureler yükleniyor", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Diyanet meali • Quran Foundation", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        val surah = selected ?: return@Button
-                        val uri = "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/${surah.number}.mp3"
-                        player.setMediaItem(MediaItem.fromUri(uri)); player.prepare(); player.play()
-                    }, enabled = selected != null, colors = ButtonDefaults.buttonColors(containerColor = QuranGold)) {
-                        Icon(Icons.Default.PlayArrow, null, tint = QuranGreen); Text("Sureyi dinle", color = QuranGreen)
+                    Button(
+                        onClick = {
+                            val surah = selected ?: return@Button
+                            val uri = "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/${surah.number}.mp3"
+                            player.setMediaItem(MediaItem.fromUri(uri))
+                            player.prepare()
+                            player.play()
+                        },
+                        enabled = selected != null,
+                        colors = ButtonDefaults.buttonColors(containerColor = QuranGold)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, null, tint = QuranGreen)
+                        Text("Sureyi dinle", color = QuranGreen)
                     }
                     OutlinedButton(onClick = { if (playing) player.pause() else player.play() }, enabled = player.mediaItemCount > 0) {
                         Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null)
@@ -142,22 +243,100 @@ fun QuranScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp)) }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(ayahs) { ayah ->
+
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(ayahs, key = { it.key }) { ayah ->
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.End) {
-                        Text(ayah.arabic, color = QuranGreen, fontSize = 25.sp, lineHeight = 43.sp, textAlign = TextAlign.End)
-                        if (showTranslation) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(
+                            "${ayah.number}. Ayet",
+                            color = QuranGold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            ayah.arabic,
+                            Modifier.fillMaxWidth(),
+                            color = QuranGreen,
+                            fontSize = 25.sp,
+                            lineHeight = 43.sp,
+                            textAlign = TextAlign.End
+                        )
+                        if (showWordByWord && ayah.words.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
+                            Text("Kelime kelime", color = QuranGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ayah.words.forEach { word ->
+                                    Column(
+                                        modifier = Modifier.widthIn(min = 58.dp).padding(vertical = 5.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(word.arabic, color = QuranGreen, fontSize = 21.sp, textAlign = TextAlign.Center)
+                                        if (word.translation.isNotBlank()) {
+                                            Text(word.translation, color = Color(0xFF52645B), fontSize = 11.sp, textAlign = TextAlign.Center)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (showTranslation && ayah.translation.isNotBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            HorizontalDivider(color = Color(0xFFE7F1EB))
+                            Spacer(Modifier.height(8.dp))
                             Text(ayah.translation, Modifier.fillMaxWidth(), color = Color(0xFF29352F), fontSize = 15.sp, lineHeight = 23.sp)
                         }
-                        Text("• ${ayah.number} •", color = QuranGold, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+            if (currentPage < totalPages) {
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            if (!loadingMore) {
+                                loadingMore = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !loadingMore
+                    ) {
+                        Text(if (loadingMore) "Yükleniyor..." else "Sonraki ayetleri yükle")
                     }
                 }
             }
         }
-        Text("Metin ve meal: AlQuran Cloud (quran-uthmani / tr.diyanet). Ses: AlQuran Cloud CDN. Kelime kelime Türkçe karşılıklar ve çevrimdışı indirme henüz ekli değil.", color = Color.Gray, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+
+        LaunchedEffect(loadingMore) {
+            if (loadingMore) {
+                try {
+                    val next = currentPage + 1
+                    val (more, pages) = loadQuranSurah(selected?.number ?: 1, next)
+                    ayahs = ayahs + more
+                    currentPage = next
+                    totalPages = pages
+                } catch (e: Exception) {
+                    error = "Devamı yüklenemedi: ${e.localizedMessage ?: "Bağlantını kontrol et."}"
+                } finally {
+                    loadingMore = false
+                }
+            }
+        }
+
+        Text(
+            "Meal: Diyanet İşleri (ID 77). Kelime karşılıkları Quran Foundation verisinden alınır.",
+            color = Color.Gray,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
     }
 }
